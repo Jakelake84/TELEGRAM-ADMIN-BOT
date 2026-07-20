@@ -7,7 +7,9 @@ const path = require('path');
 // 🔥 BOT CONFIG
 // ============================================================
 const BOT_TOKEN = '8774850415:AAFtgFNEq6qQHvd9-HdQcoddlcuTPpOMl0c';
-const GEMINI_API_KEY = 'AQ.Ab8RN6JVSBZi1Lm3DCETdPbZoW6Pjr_qAPtTi7-cRR-CxQ94LA'; // Get from https://ai.google.dev/
+const GEMINI_API_KEY = 'AQ.Ab8RN6I-xbdYOJbo7-gUvc7aqrfG3KiTTqkbc_tjpeK64DeYKw';
+const OWNER_ID = 8595999663; // YOUR TELEGRAM ID
+const BOT_USERNAME = '@OnxyAdminBot';
 
 // ============================================================
 // EXPRESS SERVER
@@ -24,21 +26,51 @@ app.get('/', (req, res) => {
 // ============================================================
 // TELEGRAM BOT
 // ============================================================
-const bot = new TelegramBot(BOT_TOKEN, { polling: true });
-console.log('🤖 Group Admin Bot with Gemini AI started!');
+const bot = new TelegramBot(BOT_TOKEN, { 
+    polling: {
+        interval: 300,
+        autoStart: true,
+        params: {
+            timeout: 10
+        }
+    }
+});
+
+console.log(`🤖 ${BOT_USERNAME} started!`);
+console.log(`👑 Owner ID: ${OWNER_ID}`);
 
 // Store data
 const tempData = {};
 const groupRules = {};
 const groupLocked = {};
-const userSessions = {};
 
 // ============================================================
-// GEMINI AI FUNCTION
+// ✅ FIXED: IMPROVED ADMIN CHECK - Owner + Admins
+// ============================================================
+async function isUserAdmin(chatId, userId) {
+    try {
+        // Check if user is the bot owner
+        if (userId === OWNER_ID) {
+            return true;
+        }
+        
+        // Check if user is group admin
+        const admins = await bot.getChatAdministrators(chatId);
+        return admins.some(admin => admin.user.id === userId);
+    } catch (e) {
+        console.error('Admin check error:', e.message);
+        return userId === OWNER_ID;
+    }
+}
+
+// ============================================================
+// ✅ FIXED: GEMINI AI FUNCTION WITH BETTER ERROR HANDLING
 // ============================================================
 async function askGemini(prompt) {
     try {
-        const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-pro:generateContent?key=${GEMINI_API_KEY}`, {
+        const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-pro:generateContent?key=${GEMINI_API_KEY}`;
+        
+        const response = await fetch(url, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
@@ -47,25 +79,37 @@ async function askGemini(prompt) {
                 }]
             })
         });
+        
         const data = await response.json();
-        if (data.candidates && data.candidates[0]) {
+        
+        // Check for API errors
+        if (data.error) {
+            console.error('Gemini Error:', data.error);
+            if (data.error.message.includes('API key')) {
+                return "❌ Invalid Gemini API key. Please check your configuration.";
+            }
+            return `❌ AI Error: ${data.error.message}`;
+        }
+        
+        if (data.candidates && data.candidates[0] && data.candidates[0].content) {
             return data.candidates[0].content.parts[0].text;
         }
-        return "Sorry, I couldn't generate a response.";
+        
+        return "🤔 I couldn't generate a response. Please try again.";
     } catch (e) {
-        console.error('Gemini error:', e.message);
-        return "AI service is temporarily unavailable.";
+        console.error('Gemini fetch error:', e.message);
+        return "❌ Connection error. Please try again later.";
     }
 }
 
 // ============================================================
-// 🚀 WELCOME MESSAGE - Guides users
+// 🚀 WELCOME MESSAGE
 // ============================================================
 bot.onText(/\/start/, async (msg) => {
     const chatId = msg.chat.id;
     const isGroup = msg.chat.type !== 'private';
 
-    let welcomeText = `👋 **Welcome to Group Admin Bot!**
+    let welcomeText = `👋 **Welcome to Onxy Admin Bot!**
 
 🤖 **What I Can Do:**
 • Moderate your Telegram groups
@@ -96,7 +140,7 @@ bot.onText(/\/start/, async (msg) => {
 
 💡 **To add me to your group:**
    Click "Add to Group" or use:
-   https://t.me/${bot.getMe()?.username || 'locknode_alerts_bot'}?startgroup=true
+   https://t.me/OnxyAdminBot?startgroup=true
 
 📌 **Pro Tip:** Type /ask [question] to chat with AI!`;
 
@@ -114,7 +158,7 @@ bot.onText(/\/help/, (msg) => {
     const chatId = msg.chat.id;
     const isGroup = msg.chat.type !== 'private';
 
-    let text = '👋 **GROUP ADMIN BOT**\n─────────────────\n\n';
+    let text = '👋 **ONXY ADMIN BOT**\n─────────────────\n\n';
     text += '🔹 **USER COMMANDS:**\n';
     text += '   /help - Show this menu\n';
     text += '   /rules - Show group rules\n';
@@ -159,13 +203,24 @@ bot.onText(/\/ask (.+)/, async (msg, match) => {
     const chatId = msg.chat.id;
     const question = match[1];
 
+    // Show typing indicator
     await bot.sendChatAction(chatId, 'typing');
+    
     const response = await askGemini(question);
-    bot.sendMessage(chatId, `🤖 **AI Response:**\n\n${response}`, { parse_mode: 'Markdown' });
+    
+    // Split long responses
+    if (response.length > 4000) {
+        const chunks = response.match(/.{1,4000}/g);
+        for (const chunk of chunks) {
+            await bot.sendMessage(chatId, `🤖 **AI Response:**\n\n${chunk}`, { parse_mode: 'Markdown' });
+        }
+    } else {
+        bot.sendMessage(chatId, `🤖 **AI Response:**\n\n${response}`, { parse_mode: 'Markdown' });
+    }
 });
 
 // ============================================================
-// 🔥 .del - DELETE MESSAGE (ANY ADMIN)
+// 🔥 .del - DELETE MESSAGE
 // ============================================================
 bot.onText(/^\.del$/, async (msg) => {
     const chatId = msg.chat.id;
@@ -189,7 +244,7 @@ bot.onText(/^\.del$/, async (msg) => {
 });
 
 // ============================================================
-// 🔥 .ban - BAN USER (ANY ADMIN)
+// 🔥 .ban - BAN USER
 // ============================================================
 bot.onText(/^\.ban$/, async (msg) => {
     const chatId = msg.chat.id;
@@ -216,7 +271,7 @@ bot.onText(/^\.ban$/, async (msg) => {
 });
 
 // ============================================================
-// 🔥 .kick - KICK USER (ANY ADMIN)
+// 🔥 .kick - KICK USER
 // ============================================================
 bot.onText(/^\.kick$/, async (msg) => {
     const chatId = msg.chat.id;
@@ -244,7 +299,7 @@ bot.onText(/^\.kick$/, async (msg) => {
 });
 
 // ============================================================
-// 🔥 .mute - MUTE USER (ANY ADMIN)
+// 🔥 .mute - MUTE USER
 // ============================================================
 bot.onText(/^\.mute$/, async (msg) => {
     const chatId = msg.chat.id;
@@ -279,7 +334,7 @@ bot.onText(/^\.mute$/, async (msg) => {
 });
 
 // ============================================================
-// 🔥 .unmute - UNMUTE USER (ANY ADMIN)
+// 🔥 .unmute - UNMUTE USER
 // ============================================================
 bot.onText(/^\.unmute$/, async (msg) => {
     const chatId = msg.chat.id;
@@ -306,7 +361,7 @@ bot.onText(/^\.unmute$/, async (msg) => {
 });
 
 // ============================================================
-// 🔥 .warn - WARN USER (ANY ADMIN)
+// 🔥 .warn - WARN USER
 // ============================================================
 bot.onText(/^\.warn$/, async (msg) => {
     const chatId = msg.chat.id;
@@ -345,7 +400,7 @@ bot.onText(/^\.warn$/, async (msg) => {
 });
 
 // ============================================================
-// 🔥 .warns - CHECK WARNS (ANY ADMIN)
+// 🔥 .warns - CHECK WARNS
 // ============================================================
 bot.onText(/^\.warns$/, async (msg) => {
     const chatId = msg.chat.id;
@@ -368,7 +423,32 @@ bot.onText(/^\.warns$/, async (msg) => {
 });
 
 // ============================================================
-// 🔥 .purge - DELETE MESSAGES (ANY ADMIN)
+// 🔥 .clearwarns - CLEAR WARNS
+// ============================================================
+bot.onText(/^\.clearwarns$/, async (msg) => {
+    const chatId = msg.chat.id;
+    const userId = msg.from.id;
+    const isAdmin = await isUserAdmin(chatId, userId);
+
+    if (!isAdmin) {
+        return bot.sendMessage(chatId, '⛔ Admin only!');
+    }
+
+    if (!msg.reply_to_message) {
+        return bot.sendMessage(chatId, 'ℹ️ Reply to a user\'s message with .clearwarns');
+    }
+
+    const targetId = msg.reply_to_message.from.id;
+    const targetName = msg.reply_to_message.from.username || msg.reply_to_message.from.first_name;
+
+    if (tempData.warns && tempData.warns[chatId]) {
+        delete tempData.warns[chatId][targetId];
+        await bot.sendMessage(chatId, `✅ ${targetName}'s warns have been cleared!`);
+    }
+});
+
+// ============================================================
+// 🔥 .purge - DELETE MESSAGES
 // ============================================================
 bot.onText(/^\.purge (\d+)/, async (msg, match) => {
     const chatId = msg.chat.id;
@@ -384,7 +464,7 @@ bot.onText(/^\.purge (\d+)/, async (msg, match) => {
 });
 
 // ============================================================
-// 🔥 .lock / .unlock - GROUP LOCK (ANY ADMIN)
+// 🔥 .lock / .unlock
 // ============================================================
 bot.onText(/^\.lock$/, async (msg) => {
     const chatId = msg.chat.id;
@@ -413,7 +493,70 @@ bot.onText(/^\.unlock$/, async (msg) => {
 });
 
 // ============================================================
-// 🔥 .adminlist - LIST ADMINS
+// 🔥 .slowmode - SET SLOW MODE
+// ============================================================
+bot.onText(/^\.slowmode (\d+)/, async (msg, match) => {
+    const chatId = msg.chat.id;
+    const userId = msg.from.id;
+    const isAdmin = await isUserAdmin(chatId, userId);
+
+    if (!isAdmin) {
+        return bot.sendMessage(chatId, '⛔ Admin only!');
+    }
+
+    const seconds = parseInt(match[1]);
+    
+    try {
+        await bot.setChatSlowMode(chatId, seconds);
+        bot.sendMessage(chatId, `⏱️ Slow mode set to ${seconds} seconds!`);
+    } catch (e) {
+        bot.sendMessage(chatId, `❌ Error: ${e.message}`);
+    }
+});
+
+// ============================================================
+// 🔥 .pin / .unpin
+// ============================================================
+bot.onText(/^\.pin$/, async (msg) => {
+    const chatId = msg.chat.id;
+    const userId = msg.from.id;
+    const isAdmin = await isUserAdmin(chatId, userId);
+
+    if (!isAdmin) {
+        return bot.sendMessage(chatId, '⛔ Admin only!');
+    }
+
+    if (!msg.reply_to_message) {
+        return bot.sendMessage(chatId, 'ℹ️ Reply to a message with .pin');
+    }
+
+    try {
+        await bot.pinChatMessage(chatId, msg.reply_to_message.message_id);
+        bot.sendMessage(chatId, '📌 Message pinned!');
+    } catch (e) {
+        bot.sendMessage(chatId, `❌ Error: ${e.message}`);
+    }
+});
+
+bot.onText(/^\.unpin$/, async (msg) => {
+    const chatId = msg.chat.id;
+    const userId = msg.from.id;
+    const isAdmin = await isUserAdmin(chatId, userId);
+
+    if (!isAdmin) {
+        return bot.sendMessage(chatId, '⛔ Admin only!');
+    }
+
+    try {
+        await bot.unpinChatMessage(chatId);
+        bot.sendMessage(chatId, '📌 Message unpinned!');
+    } catch (e) {
+        bot.sendMessage(chatId, `❌ Error: ${e.message}`);
+    }
+});
+
+// ============================================================
+// 🔥 .adminlist
 // ============================================================
 bot.onText(/^\.adminlist$/, async (msg) => {
     const chatId = msg.chat.id;
@@ -434,7 +577,7 @@ bot.onText(/^\.adminlist$/, async (msg) => {
 });
 
 // ============================================================
-// 🔥 .stats - GROUP STATISTICS
+// 🔥 .stats
 // ============================================================
 bot.onText(/^\.stats$/, async (msg) => {
     const chatId = msg.chat.id;
@@ -460,7 +603,7 @@ bot.onText(/^\.stats$/, async (msg) => {
 });
 
 // ============================================================
-// 🔥 .rules / .setrules - RULES (ANY ADMIN)
+// 🔥 .rules / .setrules
 // ============================================================
 bot.onText(/^\.rules$/, (msg) => {
     const chatId = msg.chat.id;
@@ -538,6 +681,42 @@ bot.onText(/^\.ping$/, (msg) => {
 });
 
 // ============================================================
+// 🔥 REPORT COMMAND
+// ============================================================
+bot.onText(/^\/report (.+)/, async (msg, match) => {
+    const chatId = msg.chat.id;
+    const reporter = msg.from;
+    const reportText = match[1];
+    
+    let targetUser = msg.reply_to_message ? msg.reply_to_message.from : null;
+    
+    let text = `📢 **USER REPORTED!**\n─────────────────\n\n`;
+    text += `👤 Reporter: ${reporter.username ? '@' + reporter.username : reporter.first_name}\n`;
+    text += `🆔 Reporter ID: \`${reporter.id}\`\n`;
+    if (targetUser) {
+        text += `🎯 Target: ${targetUser.username ? '@' + targetUser.username : targetUser.first_name}\n`;
+        text += `🎯 Target ID: \`${targetUser.id}\`\n`;
+    }
+    text += `📝 Reason: ${reportText}\n`;
+    text += `🕐 Time: ${new Date().toLocaleString()}`;
+    
+    // Send to owner
+    await bot.sendMessage(OWNER_ID, text, { parse_mode: 'Markdown' });
+    
+    // Also notify group admins
+    try {
+        const admins = await bot.getChatAdministrators(chatId);
+        for (const admin of admins) {
+            if (admin.user.id !== OWNER_ID) {
+                await bot.sendMessage(admin.user.id, text, { parse_mode: 'Markdown' });
+            }
+        }
+    } catch (e) {}
+    
+    bot.sendMessage(chatId, '✅ Report sent to admins!');
+});
+
+// ============================================================
 // 🔥 MESSAGE FILTER - BLOCK MUTED USERS & LOCKED GROUP
 // ============================================================
 bot.on('message', async (msg) => {
@@ -569,25 +748,14 @@ bot.on('message', async (msg) => {
 });
 
 // ============================================================
-// HELPER: CHECK IF USER IS ADMIN
-// ============================================================
-async function isUserAdmin(chatId, userId) {
-    try {
-        const admins = await bot.getChatAdministrators(chatId);
-        return admins.some(admin => admin.user.id === userId);
-    } catch (e) {
-        return false;
-    }
-}
-
-// ============================================================
 // START SERVER
 // ============================================================
 app.listen(PORT, '0.0.0.0', () => {
     console.log(`\n${'='.repeat(50)}`);
-    console.log(`🚀 GROUP ADMIN BOT WITH GEMINI AI`);
+    console.log(`🚀 ONXY ADMIN BOT WITH GEMINI AI`);
     console.log(`${'='.repeat(50)}`);
-    console.log(`🌐 Web: https://telegram-admin-bot-2.onrender.com`);
+    console.log(`🌐 Web: https://onxyadminbot.onrender.com`);
     console.log(`🤖 Bot: @OnxyAdminBot`);
+    console.log(`👑 Owner ID: ${OWNER_ID}`);
     console.log(`${'='.repeat(50)}\n`);
 });
