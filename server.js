@@ -587,7 +587,7 @@ app.listen(PORT, '0.0.0.0', () => {
     console.log(`\n${'='.repeat(50)}`);
     console.log(`🚀 GROUP ADMIN BOT WITH GEMINI AI`);
     console.log(`${'='.repeat(50)}`);
-    console.log(`🌐 Web: https://onxyadminbot.onrender.com`);
+    console.log(`🌐 Web: https://telegram-admin-bot-2.onrender.com`);
     console.log(`🤖 Bot: @OnxyAdminBot`);
     console.log(`${'='.repeat(50)}\n`);
 });
